@@ -1,0 +1,95 @@
+<!DOCTYPE html><html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Σελίδα σταθμού</title><style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--line:#e2e2de;--text:#191919;--mute:#666;--link:#1f6fc9;--good:#0a8f1e;--warning:#b57a00;--critical:#cf2f30;--note:#fff4d6;--noteline:#ecd28a}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--line:#2e2e2e;--text:#efefef;--mute:#a0a0a0;--link:#6aabf1;--good:#2cc542;--warning:#fbb315;--critical:#f06a6b;--note:#2c2410;--noteline:#5c4a1c}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}body{font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+#lock{min-height:100%;display:grid;place-items:center;padding:20px}
+#lock form{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px;width:100%;max-width:360px}
+h1{font-size:20px;margin:0 0 14px}label{display:block}#pw{width:100%;padding:9px 10px;margin:4px 0 12px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.keep{display:flex;gap:8px;align-items:center;margin-bottom:14px;color:var(--mute);font-size:14px}
+.go{background:var(--link);color:var(--bg);border:0;border-radius:6px;padding:9px 16px;font-weight:600}.go:disabled{opacity:.6}#msg{margin:12px 0 0;color:var(--critical)}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:16px}nav{display:flex;flex-wrap:wrap;gap:4px;flex:1}
+nav button,.view button{background:none;border:1px solid transparent;border-radius:6px;padding:5px 10px;color:var(--mute)}
+nav button:hover,.view button:hover{color:var(--text)}[aria-current=true]{color:var(--text)!important;border-color:var(--line)!important;background:var(--bg)!important;font-weight:600}
+#out{background:none;border:0;color:var(--link);padding:5px 0}
+.bar{padding:8px 20px;background:var(--note);border-bottom:1px solid var(--noteline);font-size:14px}.bar.bad{color:var(--critical);font-weight:600}
+.view{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 20px;border-bottom:1px solid var(--line)}.view span{color:var(--mute);font-size:14px}
+@media (max-width:760px){header{justify-content:space-between;padding:8px 14px}nav{order:3;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto}nav button{white-space:nowrap}.bar,.view,main{padding-left:14px;padding-right:14px}}
+iframe{flex:1;border:0;width:100%;min-height:0}main{overflow:auto;padding:18px 20px 40px}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;max-width:1300px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.card h2{font-size:17px;margin:0}.card p{margin:0}.mute{color:var(--mute);font-size:14px}
+.state{font-weight:600;display:flex;gap:7px;align-items:center}.state::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
+.good{color:var(--good)}.warning{color:var(--warning)}.critical{color:var(--critical)}
+.card ul{margin:0;padding-left:18px;font-size:14px}.card .links{margin-top:auto;display:flex;gap:16px;padding-top:4px}
+.links button{background:none;border:0;padding:0;color:var(--link);font-weight:600}.links button:hover{text-decoration:underline}
+</style></head><body>
+<div id="lock"><form><h1>Σελίδα σταθμού</h1><label for="pw">Κωδικός</label><input id="pw" type="password" autocomplete="current-password" required>
+<label class="keep"><input id="keep" type="checkbox"> Να με θυμάται αυτή η συσκευή</label><button class="go">Άνοιγμα</button><p id="msg" role="alert" hidden></p>
+<noscript><p>Η σελίδα χρειάζεται JavaScript.</p></noscript></form></div>
+<div id="app" hidden><header><b id="title"></b><nav id="nav"></nav><button id="out">Έξοδος</button></header>
+<div class="bar bad" id="late" role="status" hidden></div><div class="bar" id="notice"></div>
+<div class="view" id="view" hidden></div><main id="main"><p class="mute" id="when"></p><div id="cards"></div></main><iframe id="frame" title="Dashboard" hidden></iframe></div>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),STORE='station-page-password';
+let password='',keys={},ov=null,at={id:'',page:'live'},shown='',url='',turn=0;
+const store={get(){try{return localStorage.getItem(STORE)}catch(e){return null}},set(v){try{v?localStorage.setItem(STORE,v):localStorage.removeItem(STORE)}catch(e){}}};
+class Locked extends Error{}
+async function open(name){                                   // download, decrypt, unpack
+ const r=await fetch(name+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
+ const b=new Uint8Array(await r.arrayBuffer()),dec=new TextDecoder();if(dec.decode(b.slice(0,4))!=='TH1\0')throw Error('format');
+ const salt=b.slice(4,20),id=Array.from(salt).join();
+ if(!keys[id]){const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+  keys={[id]:await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},m,{name:'AES-GCM',length:256},false,['decrypt'])};}
+ let z;try{z=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(20,32),additionalData:new TextEncoder().encode(name)},keys[id],b.slice(32));}catch(e){throw new Locked();}
+ return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text();}
+const older=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]<y[i];return false;};
+const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
+const local=t=>new Date(t).toLocaleString('el-GR',{timeZone:'Europe/Athens',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+const count=(n,one,many)=>n+' '+(n===1?one:many);
+const ago=t=>{const m=Math.max(0,Math.round((Date.now()-Date.parse(t))/6e4));return m<120?count(m,'λεπτό','λεπτά'):m<2880?count(Math.round(m/60),'ώρα','ώρες'):count(Math.round(m/1440),'ημέρα','ημέρες');};
+const STATE={OK:['good','Κανονική λειτουργία'],WARN:['warning','Θέλει προσοχή'],STALE:['critical','Δεν έρχονται νέα δεδομένα'],UNREACHABLE:['critical','Δεν υπάρχει σύνδεση με τον υπολογιστή του οργάνου']};
+function button(text,go,on){const b=make('button',text);b.type='button';b.onclick=go;if(on!=null)b.setAttribute('aria-current',on);return b;}
+function draw(){
+ document.title=ov.title;$('title').textContent=ov.title;const late=Date.now()-Date.parse(ov.generated)>ov.late_minutes*6e4;
+ $('late').hidden=!late;$('late').textContent='Η σελίδα δεν έχει ενημερωθεί εδώ και '+ago(ov.generated)+'. Οι καταστάσεις παρακάτω είναι παλιές.';
+ const ins=ov.instruments.find(i=>i.id===at.id);
+ $('notice').textContent=ov.notice+(ins&&ins.note?' '+ins.note:'');
+ $('nav').replaceChildren(button('Επισκόπηση',()=>go(''),!ins),...ov.instruments.map(i=>button(i.name,()=>go(i.id,'live'),i===ins)));
+ $('main').hidden=!!ins;$('frame').hidden=$('view').hidden=!ins;
+ if(ins){$('view').replaceChildren(button('Τελευταίες 48 ώρες',()=>go(ins.id,'live'),at.page==='live'),button('Ιστορικό',()=>go(ins.id,'history'),at.page==='history'),...Object.entries(ins.extra||{}).map(([p,t])=>button(t,()=>go(ins.id,p),at.page===p)),
+   make('span',at.page==='history'?'Ανανεώνεται μία φορά την ημέρα. Οι ώρες στα γραφήματα είναι UTC.':'Οι ώρες στα γραφήματα είναι UTC.'));return;}
+ $('when').textContent='Ενημερώθηκε '+local(ov.generated)+' ώρα Αθήνας, πριν από '+ago(ov.generated)+'. Έκδοση σελίδας '+ov.version+'.';
+ $('cards').replaceChildren(...ov.instruments.map(i=>{const c=make('section',null,'card'),s=STATE[i.state]||['warning',i.state];
+  c.append(make('h2',i.name),make('p',i.what,'mute'),make('p',s[1],'state '+s[0]));
+  for(const[k,t]of Object.entries(i.latest))c.append(make('p',k+': '+(t?local(t)+' (πριν από '+ago(t)+')':'κανένα δεδομένο'),'mute'));
+  if(i.warnings.length){const u=make('ul');i.warnings.forEach(w=>u.append(make('li',w)));c.append(u);}
+  if(i.note)c.append(make('p',i.note,'mute'));
+  if(i.version){const o=older(i.version,ov.version);c.append(make('p','Έκδοση '+i.version+(o?': παλιότερη από της σελίδας, θέλει ενημέρωση':''),o?'warning':'mute'));}
+  const l=make('div',null,'links');if(i.pages.includes('live'))l.append(button('Τελευταίες 48 ώρες',()=>go(i.id,'live')));if(i.pages.includes('history'))l.append(button('Ιστορικό',()=>go(i.id,'history')));Object.entries(i.extra||{}).forEach(([p,t])=>l.append(button(t,()=>go(i.id,p))));
+  c.append(l);return c;}));}
+async function frame(){
+ if(!at.id)return;const name=at.id+'_'+at.page+'.bin',key=name+(at.page==='history'?'':ov.generated);if(key===shown)return;const my=++turn;
+ let html;try{html=await open(name);}catch(e){if(e instanceof Locked)throw e;html='<meta charset="utf-8"><p style="font:15px system-ui;padding:20px;color:#888">Το γράφημα δεν φορτώθηκε. Δοκιμάστε ξανά σε λίγο.</p>';}
+ if(my!==turn)return;const old=url;url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));$('frame').src=url;shown=key;if(old)setTimeout(()=>URL.revokeObjectURL(old),5000);}
+function go(id,page){location.hash=id?id+'/'+page:'';}
+function route(){const[id,page]=location.hash.slice(1).split('/');const ins=ov.instruments.find(i=>i.id===id);at={id:ins?id:'',page:page==='history'||ins&&Object.hasOwn(ins.extra||{},page)?page:'live'};draw();
+ if(!at.id){turn++;shown='';}frame().catch(fail);}
+function fail(e){if(e instanceof Locked)lock('Ο κωδικός άλλαξε. Γράψτε τον νέο.');}
+function lock(text){store.set('');password='';keys={};ov=null;shown='';turn++;$('frame').src='about:blank';$('cards').replaceChildren();$('app').hidden=true;$('lock').hidden=false;$('msg').hidden=!text;$('msg').textContent=text||'';$('pw').value='';$('pw').focus();}
+async function unlock(pw,keep){
+ password=pw.trim().toLowerCase();keys={};$('msg').hidden=true;document.querySelector('.go').disabled=true;
+ try{ov=JSON.parse(await open('overview.bin'));if(keep)store.set(password);$('lock').hidden=true;$('app').hidden=false;$('pw').value='';route();}
+ catch(e){const bad=e instanceof Locked;if(bad)store.set('');$('msg').hidden=false;
+  $('msg').textContent=bad?'Λάθος κωδικός.':window.DecompressionStream&&window.crypto.subtle?'Η σελίδα δεν φορτώθηκε. Ελέγξτε τη σύνδεση και δοκιμάστε ξανά.':'Χρειάζεται πιο πρόσφατη έκδοση του browser.';}
+ document.querySelector('.go').disabled=false;}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();unlock($('pw').value,$('keep').checked);};
+$('out').onclick=()=>lock();window.addEventListener('hashchange',()=>{if(ov)route();});
+setInterval(async()=>{if(!ov||document.hidden)return;try{const text=await open('overview.bin');if(!ov)return;ov=JSON.parse(text);draw();await frame();}catch(e){if(ov){fail(e);if(ov)draw();}}},3e5);
+const saved=store.get();if(saved)unlock(saved,true);
+</script></body></html>
